@@ -1,0 +1,115 @@
+# OpenRUA real-robot profile for an AgileX NERO 7-DoF arm on a reference Ubuntu host.
+#
+# Hardware assumptions checked on the reference setup on 2026-12-15:
+#   - Hardware path: Encos EtherCAT gateway on enp86s0 -> NERO (no SocketCAN).
+#   - Execution layer: ~/NERO-arm/.build/ethercat/ethercat_probe --teleop
+#     (30 Hz joint servo, stdin T/G/H/E/Q, stdout NERO_JSON per tick).
+#   - ROS 2 bridge: ~/nero_ros_ws/src/nero_ethercat_ros.
+#   - Cameras: Orbbec DaBai DCW RGB-D (fixed, /base) + JR0002 RGB (wrist, /wrist).
+#     Base depth is 16UC1 mm 640x480 HW-aligned to color (optional for OpenRUA;
+#     control needs only color images).
+#   - Joint zero/sign need no calibration (JOINT_SIGN all +1, JOINT_OFFSET all 0).
+machine:
+  backend:
+    kind: real
+    ros_distro: jazzy
+    launch: bash driver/up_nero.sh
+    cwd: .  # launch OpenRUA from the repository root; adjust for your installation
+    discovery:
+      network: host
+    startup_checks:
+      - name: EtherCAT interface enp86s0 has carrier (gateway linked)
+        run: test -e /sys/class/net/enp86s0 && test "$(cat /sys/class/net/enp86s0/carrier 2>/dev/null)" = "1"
+        fix: check the Encos gateway power and the NIC cable to enp86s0
+      - name: NERO probe binary is built
+        run: test -x "$HOME/NERO-arm/.build/ethercat/ethercat_probe"
+        fix: run bash ~/NERO-arm/tools/build_ethercat.sh
+      - name: No other process holds the EtherCAT port
+        run: "! pgrep -f '[t]eleop\\.py|[v]la_dataset\\.collect|[e]thercat_probe .*--teleop' >/dev/null"
+        fix: stop teleop.py / collect.py / any running ethercat_probe first (EtherCAT is exclusive)
+      - name: Both RGB cameras are present
+        run: >-
+          test -e /dev/v4l/by-id/usb-JR0002_JR0002_JR0002-video-index0 &&
+          lsusb | grep -q "2bc5:0559" &&
+          lsusb | grep -q "2bc5:0659"
+        fix: >-
+          check the USB cables of the Orbbec (USB IDs 2bc5:0559 RGB and
+          2bc5:0659 depth; the Orbbec v1 libuvc driver takes the UVC node
+          out of the kernel's uvcvideo, so no /dev/v4l/by-id symlink for it)
+          and JR0002 cameras
+      - name: ROS 2 Jazzy and the nero bridge workspace are installed
+        run: test -f /opt/ros/jazzy/setup.bash && test -f "$HOME/nero_ros_ws/install/setup.bash"
+        fix: build the ROS workspace (~/nero_ros_ws and nero_ethercat_ros) as described in README
+    stop_timeout_s: 30
+  robot:
+    model: AgileX NERO
+    description: 7-joint arm with a parallel-jaw gripper, a fixed Orbbec DaBai DCW RGB-D camera and a wrist JR0002 RGB camera
+  frames:
+    world: world
+    base: base_link
+    hand: gripper_base
+  hand:
+    tcp_offset_m: 0.0   # gripper_base origin is the URDF FK TCP (NERO-arm convention); fingertips extend further along +z
+  arm:  # joint order of the trajectory port
+    joints: [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+    limits_rad: [
+      [-2.70526, 2.70526],
+      [-1.74533, 1.74533],
+      [-2.75762, 2.75762],
+      [-1.01229, 2.14675],
+      [-2.75762, 2.75762],
+      [-0.73304, 0.87266],
+      [-1.57080, 1.57080],
+    ]
+  gripper:  # the GripperCommand interface, then what the driver does with a goal
+    joint: gripper
+    unit: m
+    open: 0.0796     # measured max opening ~79.6 mm (0x2A8 width, 2026-12-18; gate 0.0015..0.0798 m); command accepts up to 100 mm
+    closed: 0.0
+    max_effort: 1000.0  # mN (gripper force limit passed to 0x159); 30..5000 typical
+    holds_partway: true
+    effort_honoured: true
+  ports:
+    trajectory: /arm_controller/follow_joint_trajectory
+    gripper: /gripper_controller/gripper_cmd
+  planning:
+    moveit: true
+    move_action: /move_action
+    ik_service: /compute_ik
+    group: nero_arm
+    planning_frame: base_link
+  cameras:
+    list:
+      - {name: base, type: ./cameras/orbbec-dabai.yaml, mount: fixed}
+      - {name: wrist, type: ./cameras/jr0002.yaml, mount: wrist}
+  notes:
+    timing:
+      - The arm servo runs at 30 Hz (ethercat_probe --teleop); a FollowJointTrajectory goal is resampled to ~30 Hz joint targets.
+      - The probe keeps a 3 deg lead cap; actual joint speed is limited by teleop_speed (default 10 deg/s) and speed_percent (default 30).
+      - Feedback is fresh within ~50 ms; a stale or faulted stream stops the servo and latches, requiring operator recovery.
+    joint_state:
+      - /joint_states reports joint1..joint7 in radians (URDF coordinates) plus a prismatic joint named gripper in metres (measured width).
+      - Joint limits are the preset limits enforced by the probe (J4 upper 123 deg, J2 lower -100 deg, J7 +-90 deg).
+      - The controller-reported flange pose (0x2A2~0x2A4) differs from URDF FK by ~4.5 cm; always use URDF FK (TF) for hand poses, never mix the two.
+    joint_trajectory:
+      - "Move slowly: teleop_speed defaults to 10 deg/s; give large moves several seconds."
+      - If the arm was disabled, it sags under gravity (J4 ~124.6 deg, J7 ~102.3 deg, outside limits); the first enabled command must recover them into limits and the arm visibly moves.
+      - The gripper only responds when the whole arm is enabled (0x471); the bridge enables the arm before accepting motion.
+    gripper:
+      - Feedback 0x2A8 reports width (um) and force (mN); control 0x159 takes continuous width 0..100 mm + force limit, not just open/closed.
+      - "Clamp detection uses width, not force: unzeroed (bit7=0) force has a zero offset and can be negative; width stays accurate."
+      - Gripper goals require the arm to be enabled; the bridge keeps the arm enabled and re-sends the goal each tick.
+      - Use the centred home pose [0, -85, 0, 105, 0, 0, 70] deg as the working start; the probe --home-j pose {0,-100,0,123,0,0,90} touches limits and is only for storage/zeroing.
+    camera:
+      - "Base camera: Orbbec DaBai DCW via orbbec_camera 1.5.22 (SDK v1 overlay ~/orbbec_v1_ws, dabai_dcw.launch.py, align_mode:=HW): /base/color/image_raw (rgb8, 640x480) and /base/depth/image_raw (16UC1 millimetres, 640x480, aligned to color by hardware D2C). The apt orbbec_camera 2.10.x is SDK v2 and does NOT recognize DaBai DCW (PID 0x0659)."
+      - "Base camera intrinsics: calibrated on 2026-12-16 with the official camera_calibration cameracalibrator (9x12 squares, 30 mm, 8x11 inner corners, 44 views, mean reprojection RMS 0.31 px): fx=479.44 fy=480.15 cx=323.39 cy=233.41, plumb_bob D=[0.0105,-0.0336,-0.0005,-0.0009,0]. Depth is HW-aligned to color so color and depth share these intrinsics. up_nero.sh loads orbbec_base_color.yaml / orbbec_base_ir.yaml (camera_name base_color / base_ir) by default."
+      - "Wrist camera: JR0002 USB camera, RGB only (/wrist/image_raw, 640x480); intrinsics from the measured jr0002.yaml calibration (K valid)."
+      - "Depth is millimetres on REP 118 16UC1 in the base_color_optical_frame optical frame, aligned to the color grid; pixel + depth maps to that frame and TF connects it to world."
+      - "Camera extrinsics: driver/up_nero.sh loads config/stereo.json via driver/stereo.launch.py. 20261220T065345Z 14-view joint estimate, table z=-13.315 mm at board center, tilt 2.334 deg. Verify live TF and independent table height before contact. For refits, pass a saved joint.json to scripts/nero_stereo.py."
+      - "NERO EtherCAT/CAN addressing: after the 2026-12-18 power cycle the arm answers on slave=0, bus=1 (was bus=0). nero.launch.py declares slave/bus launch args (defaults 0/1) and up_nero.sh passes NERO_SLAVE/NERO_BUS; --check-j without feedback on bus 0 should be retried with bus 1."
+      - Cameras are bound by /dev/v4l/by-id paths, not /dev/videoN indices.
+      - /dev/video1 and /dev/video3 are secondary UVC nodes of the same devices and carry no usable color stream.
+    planning:
+      - MoveIt plans in base_link with group nero_arm; hand frame is gripper_base (the URDF FK TCP; the gripper_link joint is the prismatic master jaw and is not a fixed hand frame).
+      - The planning scene starts empty (no table); verify before relying on collision checks.
+  workspace_template: workspace

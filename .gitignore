@@ -1,0 +1,19 @@
+# Runtime output and private state
+logs/
+observations/
+archive/
+.openrua/
+.venv/
+.env
+
+# Python and editor caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.tmp
+*.log
+
+# OS metadata
+.DS_Store
+Thumbs.db

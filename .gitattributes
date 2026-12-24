@@ -1,0 +1,2 @@
+# Keep every text file LF so Linux shell/Python entry points stay executable.
+* text=auto eol=lf

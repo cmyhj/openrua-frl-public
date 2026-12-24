@@ -1,0 +1,8 @@
+# JR0002 USB camera (wrist-mounted) — RGB only.
+# Bound by /dev/v4l/by-id in the driver launch; published by v4l2_camera.
+model: JR0002
+driver: v4l2_camera (video_device:=/dev/v4l/by-id/usb-JR0002_JR0002_JR0002-video-index0)
+topics:
+  color: /{name}/image_raw
+  info: /{name}/camera_info
+depth: null

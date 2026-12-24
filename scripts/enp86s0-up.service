@@ -1,0 +1,26 @@
+# Bring the EtherCAT interface up at boot even though NetworkManager leaves it
+# unmanaged (99-ethercat-unmanaged.conf). Without this the interface can stay
+# admin-DOWN after NetworkManager reloads/boots and the probe reports
+# "No slaves found on enp86s0".
+#
+# Install (root):
+#   sudo install -m 644 scripts/enp86s0-up.service \
+#       /etc/systemd/system/enp86s0-up.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now enp86s0-up.service
+#
+# Immediate fix in a running session:
+#   sudo ip link set enp86s0 up
+[Unit]
+Description=Bring up the NERO EtherCAT interface (enp86s0)
+After=network-pre.target
+Before=network.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ip link set enp86s0 up
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

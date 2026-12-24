@@ -1,0 +1,24 @@
+# Orbbec DaBai DCW (fixed scene camera): RGB + depth-aligned-to-color via
+# orbbec_camera 1.5.22 (OrbbecSDK_ROS2 main / SDK v1 overlay ~/orbbec_v1_ws,
+# launch dabai_dcw.launch.py with camera_name:=base, depth_registration:=true,
+# align_mode:=HW, color 640x480 MJPG, depth 640x480 Y12 15fps).
+# NOTE: the ROS deb orbbec_camera 2.10.x is SDK v2 and does not recognize the
+# older DaBai DCW (PID 0x0659); the v1 overlay is required for depth.
+# Topics sit under the OpenRUA camera name "base":
+#   /base/color/image_raw, /base/color/camera_info
+#   /base/depth/image_raw, /base/depth/camera_info  (16UC1, millimetres,
+#   aligned to the color grid by hardware D2C; frame_id base_color_optical_frame)
+# Intrinsics: calibrated with the official cameracalibrator; up_nero.sh passes
+# orbbec_base_color.yaml / orbbec_base_ir.yaml via orbbec_color_info_url /
+# orbbec_ir_info_url by default. Extrinsics (world -> base_color_optical_frame)
+# are calibrated and written into nero.launch.py base_cam_tf; recalibrate with
+# scripts/calibrate_base_camera_extrinsics.sh.
+# If orbbec_camera is not installed the launch falls back to a v4l2 RGB-only
+# node on the same device, serving the same color topics (no depth stream).
+model: Orbbec DaBai DCW
+driver: "orbbec_camera 1.5.22 (dabai_dcw.launch.py, camera_name:=base, depth_registration:=true, align_mode:=HW; fallback: v4l2_camera)"
+topics:
+  color: /{name}/color/image_raw
+  info: /{name}/color/camera_info
+  depth: /{name}/depth/image_raw
+depth: {encoding: 16UC1, aligned_to_color: true}

@@ -17,6 +17,7 @@
 | [`scripts/`](scripts/) | 安装/构建参考脚本、标定工具、任务运行器与离线测试；见 [scripts/README.md](scripts/README.md) |
 | [`.agents/procedures/`](.agents/procedures/) | 可执行的任务状态机，不是对话记录或模型提示配置 |
 | [`docs/RESULTS.md`](docs/RESULTS.md) | 参考装置上的实测结果、故障记录与适用边界 |
+| [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md) | 实跑记录中落地的流程改动、前后观测、回退项与未验证假设 |
 
 公开包有意不包含：个人笔记和逐次实验日志、对话/模型配置、运行中的 `.openrua` 状态、原始图像/轨迹数据、私有临时补丁、虚拟环境和机器专属的应用安装目录。`.agents/procedures/` 保留，因为运行器和测试会直接加载其中的任务模块。
 
@@ -128,6 +129,8 @@ python3 scripts/task_procedure.py reset pick-place-block-face-up \
 - 一次执行途中腕部相机出现 V4L2 `ENODEV`，在机械臂保持位置、没有收到松开命令的情况下方块滑落。根因未完全确定；之后增加了相机新鲜度检查和停止条件，但不构成“不会掉件”的保证。
 
 完整数值、口径和限制见 [`docs/RESULTS.md`](docs/RESULTS.md)。
+
+哪些代码改动确实在实机上缩短了等待、哪些只是单个任务的可行性成功或后来回退的尝试，见 [`docs/IMPROVEMENTS.md`](docs/IMPROVEMENTS.md)；其中的改进前后数字同样是选定记录，不是平均提速。
 
 ## 安全与适用边界
 
